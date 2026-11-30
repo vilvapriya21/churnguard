@@ -1,0 +1,17 @@
+# Everything is excluded by default, then only what the image needs is let
+# back in. This "allow list" is safer than listing what to skip: a new file
+# (a dataset, a .env, a notebook) can never slip into the image by accident.
+#
+# Kept out on purpose: .git, .venv, .env, data/, models/, mlruns/, mlflow.db,
+# notebooks, tests, caches. The API downloads the model from MLflow at
+# startup instead of shipping it inside the image.
+*
+
+!pyproject.toml
+!uv.lock
+!configs/
+!src/
+
+# Python caches can sit inside the allowed folders.
+**/__pycache__
+**/*.py[cod]
