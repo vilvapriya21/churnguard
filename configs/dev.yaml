@@ -21,7 +21,10 @@ paths:
   registration_report: reports/registration.json
 
 mlflow:
-  tracking_uri: sqlite:///mlflow.db
+  # Local MLflow server (start it first, see README "Experiment tracking").
+  # A server, not a direct sqlite file, so model files are served over HTTP
+  # and the Docker container can download the champion model too.
+  tracking_uri: http://127.0.0.1:5000
   experiment_name: churnguard-dev
   registered_model_name: churnguard
   champion_alias: champion
