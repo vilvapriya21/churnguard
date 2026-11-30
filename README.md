@@ -83,11 +83,32 @@ at the path shown.
 - **Train / test split:** the training file is split again (80/20) before any
   preprocessing is fitted, so the test score is an honest estimate.
 
+## Experiment tracking (MLflow)
+
+The `train` and `register` stages log to an MLflow tracking server, so start
+it first in a separate terminal and leave it running:
+
+```powershell
+mlflow server --backend-store-uri sqlite:///mlflow.db `
+  --artifacts-destination ./mlartifacts `
+  --host 0.0.0.0 --port 5000 `
+  --allowed-hosts "localhost:*,127.0.0.1:*,host.docker.internal:*"
+```
+
+- Runs, metrics and the model registry go into `mlflow.db`; model files and
+  charts go into `mlartifacts/`. Both are git-ignored.
+- Model files are *served by the server over HTTP* instead of being read from
+  a folder on your disk. That is what lets the Docker container download the
+  champion model: it cannot see your laptop's file system.
+- `--allowed-hosts` lists the host names the server answers to; the container
+  reaches your laptop as `host.docker.internal`.
+- Open <http://localhost:5000> to compare runs and see the `champion` alias.
+
 ## Running the pipeline
 
 ```powershell
 dvc pull     # download the data and model versions recorded in dvc.lock
-dvc repro    # run every stage whose inputs changed
+dvc repro    # run every stage whose inputs changed (MLflow server must be running)
 ```
 
 The six stages are defined in [`dvc.yaml`](dvc.yaml):
@@ -144,6 +165,54 @@ The default remote `localstore` is a folder outside the project
 `dvc remote add -d <name> s3://<bucket>/<path>` and keep the credentials in
 `.env` or `dvc remote modify --local`, which writes to the git-ignored
 `.dvc/config.local`. Never commit storage passwords.
+
+## Prediction API in Docker
+
+The API (`src/churnguard/api/main.py`) has two endpoints:
+
+- `GET /health`: `{"status": "ok", "model_version": "1"}`, or `503` if no model is loaded
+- `POST /predict`: customer details in, churn probability out
+
+At startup it loads `models:/churnguard@champion` from MLflow, so the image
+never contains a model, data or secrets. The MLflow address is passed in when
+the container starts.
+
+```powershell
+docker build -t churnguard-api .
+docker run -d -p 8000:8000 `
+  -e CHURNGUARD_MLFLOW__TRACKING_URI=http://host.docker.internal:5000 `
+  churnguard-api
+```
+
+Example request (only `tenure`, `MonthlyCharges` and `Contract` are required):
+
+```bash
+curl -X POST http://localhost:8000/predict \
+  -H "Content-Type: application/json" \
+  -d '{"tenure": 2, "Contract": "Month-to-month", "MonthlyCharges": 85.5, "TotalCharges": 171.0, "InternetService": "Fiber optic", "PaymentMethod": "Electronic check"}'
+# {"churn_probability":0.8728,"will_churn":true,"model_version":"1"}
+```
+
+Interactive API docs: <http://localhost:8000/docs>.
+
+### How the image is built
+
+| Practice | Where | Why |
+|---|---|---|
+| Multi-stage build | `Dockerfile` (`builder` → `runtime`) | Build tools, dev libraries and caches stay in the builder stage |
+| Dependencies before code | `COPY pyproject.toml uv.lock` then `uv sync`, code copied last | A code-only change reuses the cached install layer |
+| Runtime libraries only | `uv sync --frozen --no-default-groups` | No test, lint, DVC or plotting tools in the image |
+| Allow-list `.dockerignore` | `.dockerignore` | `.git`, `.env`, `.venv`, `data/`, models and notebooks can never be copied in |
+| Non-root user | `USER 10001` | A bug in the app cannot get root rights in the container |
+| Health check | `HEALTHCHECK` calling `/health` | Docker reports the container `unhealthy` if the model is not loaded |
+| No secrets in the image | Settings passed with `-e` at start | The same image runs in every environment |
+
+Image size, measured with `docker image ls`:
+
+| Build | Size |
+|---|---|
+| Single stage (whole project, `uv sync` with all dependency groups) | 1.4 GB |
+| Multi-stage (this `Dockerfile`) | 837 MB |
 
 ## Configuration
 

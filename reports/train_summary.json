@@ -1,8 +1,8 @@
 {
   "best_model_name": "random_forest",
-  "best_run_id": "0e95cd5264fe419ba71e5b2831b3865c",
-  "best_model_uri": "models:/m-43ec6e73e9df431d8e5e8e0c46388362",
-  "parent_run_id": "c7a98b814cc04dd1b2de6a11aa27fdf6",
+  "best_run_id": "f14b97b3804d47d6a366dae5d93a206a",
+  "best_model_uri": "models:/m-2ab5297a814e42bb8556a4c84e261a8d",
+  "parent_run_id": "b4c5417ad78c41c8bd15ce6dbbdc46f7",
   "cv_metrics": {
     "logistic_regression": {
       "accuracy": 0.7479476370090969,

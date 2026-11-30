@@ -12,6 +12,7 @@ dependencies = [
     "pydantic-settings>=2.16.3",
     "pyyaml>=6.0.3",
     "scikit-learn>=1.9.1",
+    "skops>=0.16.0",
     "uvicorn[standard]>=0.54.0",
 ]
 

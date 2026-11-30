@@ -21,7 +21,9 @@ paths:
   registration_report: reports/registration.json
 
 mlflow:
-  tracking_uri: sqlite:///mlflow.db
+  # Placeholder service name; the real address is always passed in with
+  # CHURNGUARD_MLFLOW__TRACKING_URI when the container starts.
+  tracking_uri: http://mlflow:5000
   experiment_name: churnguard-prod
   registered_model_name: churnguard
   champion_alias: champion
