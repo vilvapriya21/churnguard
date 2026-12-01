@@ -166,6 +166,16 @@ The default remote `localstore` is a folder outside the project
 `.env` or `dvc remote modify --local`, which writes to the git-ignored
 `.dvc/config.local`. Never commit storage passwords.
 
+### How CI gets the data
+
+CI cannot reach the local remote. The same dataset is published publicly,
+so the `data-check` and `pipeline` jobs download it
+([`.github/actions/get-raw-data`](.github/actions/get-raw-data/action.yml)),
+convert it to the original file's Windows line endings, and compare its MD5
+with the hash in `data/raw/WA_Fn-UseC_-Telco-Customer-Churn.csv.dvc`. The job
+continues only if they match, which proves CI uses exactly the data version
+committed in Git.
+
 ## Prediction API in Docker
 
 The API (`src/churnguard/api/main.py`) has two endpoints:
@@ -237,6 +247,8 @@ Every pull request into `main` runs [`.github/workflows/ci.yml`](.github/workflo
 | `lint` | ruff lint and format check | |
 | `typecheck` | mypy in strict mode | |
 | `test` | pytest, fails below 80% coverage | `coverage-report` |
+| `data-check` | Get the raw data (verified against its DVC hash), ingest, run the data quality checks; fails if any check fails | `data-quality-report` |
+| `pipeline` | Get the raw data, rebuild every stage with `dvc repro --force` on a clean machine, fail if the scores differ from the committed `reports/metrics.json` | `pipeline-reports` |
 | `docker` | Build, smoke test, security scan, SBOM, publish (runs only if the three jobs above pass) | `trivy-report`, `sbom.spdx.json` |
 
 ### The docker job

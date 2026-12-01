@@ -85,6 +85,139 @@ jobs:
           retention-days: 14
 
   # ------------------------------------------------------------------------- #
+  # data-check: run the data quality checks on the real data.
+  # Fails if the schema contract, missing-value limit or drift check fails.
+  # ------------------------------------------------------------------------- #
+  data-check:
+    name: data-check
+    runs-on: ubuntu-latest
+    env:
+      APP_ENV: staging
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: ${{ env.PYTHON_VERSION }}
+          enable-cache: true
+      - name: Install dependencies from the lock file
+        run: uv sync --frozen
+
+      # Downloads the public copy and fails unless it matches the DVC hash.
+      - name: Get the raw data version recorded in Git
+        uses: ./.github/actions/get-raw-data
+
+      - name: Ingest (clean and split)
+        run: uv run python -m churnguard.data.ingest
+
+      # Exits with status 1, failing the job, if any check fails.
+      - name: Validate (schema contract, missing values, drift)
+        run: uv run python -m churnguard.data.validate
+
+      - name: Upload data quality report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: data-quality-report
+          path: reports/data_quality.json
+          retention-days: 14
+
+  # ------------------------------------------------------------------------- #
+  # pipeline: rebuild everything from the versioned data and prove the
+  # result matches what was committed (reproducibility check).
+  # ------------------------------------------------------------------------- #
+  pipeline:
+    name: pipeline
+    runs-on: ubuntu-latest
+    # No point training on data that failed its checks.
+    needs: [data-check]
+    env:
+      APP_ENV: staging
+      MLFLOW_PORT: "5000"
+      CHURNGUARD_MLFLOW__TRACKING_URI: http://127.0.0.1:5000
+      # Largest allowed difference between a rebuilt and a committed metric.
+      METRIC_TOLERANCE: "0.001"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: ${{ env.PYTHON_VERSION }}
+          enable-cache: true
+      - name: Install dependencies from the lock file
+        run: uv sync --frozen
+
+      - name: Get the raw data version recorded in Git
+        uses: ./.github/actions/get-raw-data
+
+      # The train and register stages log to MLflow; CI uses a throw-away
+      # server so runs never mix with the team's real experiments.
+      - name: Start a temporary MLflow server
+        run: |
+          mkdir -p "$RUNNER_TEMP/mlflow"
+          nohup uv run mlflow server \
+            --backend-store-uri "sqlite:///$RUNNER_TEMP/mlflow/mlflow.db" \
+            --artifacts-destination "$RUNNER_TEMP/mlflow/artifacts" \
+            --host 127.0.0.1 --port "$MLFLOW_PORT" \
+            > "$RUNNER_TEMP/mlflow/server.log" 2>&1 &
+          for attempt in $(seq 1 30); do
+            curl -sf "http://127.0.0.1:$MLFLOW_PORT/health" && exit 0
+            sleep 2
+          done
+          echo "MLflow server did not start"; cat "$RUNNER_TEMP/mlflow/server.log"; exit 1
+
+      # --force re-runs every stage from the raw data: the point is to rebuild
+      # everything from scratch on a clean machine.
+      - name: Rebuild the pipeline (dvc repro)
+        run: uv run dvc repro --force
+
+      - name: Pipeline graph and metric changes
+        run: |
+          {
+            echo "### Pipeline stages"
+            echo '```'
+            uv run dvc dag
+            echo '```'
+            echo "### Metrics: rebuilt vs committed"
+            uv run dvc metrics diff --md --all
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # Same data + same code + same params must give the same scores.
+      - name: Check the rebuilt metrics match the committed ones
+        run: |
+          uv run python - <<'EOF'
+          import json, os, subprocess, sys
+          committed = json.loads(subprocess.run(
+              ["git", "show", "HEAD:reports/metrics.json"],
+              capture_output=True, text=True, check=True).stdout)
+          rebuilt = json.load(open("reports/metrics.json", encoding="utf-8"))
+          tolerance = float(os.environ["METRIC_TOLERANCE"])
+          failed = False
+          for name, value in committed.items():
+              difference = abs(rebuilt[name] - value)
+              status = "ok" if difference <= tolerance else "DIFFERENT"
+              failed |= difference > tolerance
+              print(f"{name:10} committed={value:.4f} rebuilt={rebuilt[name]:.4f} {status}")
+          sys.exit(1 if failed else 0)
+          EOF
+
+      - name: MLflow server log
+        if: failure()
+        run: cat "$RUNNER_TEMP/mlflow/server.log" || true
+
+      - name: Upload pipeline reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: pipeline-reports
+          path: |
+            reports/metrics.json
+            reports/train_summary.json
+            reports/registration.json
+            reports/figures/
+          retention-days: 14
+
+  # ------------------------------------------------------------------------- #
   # docker: build the image, prove it works, check it is safe, publish it.
   # Third-party actions are pinned to a full commit SHA (version in the
   # comment): a tag can be moved to different code, a commit cannot.
