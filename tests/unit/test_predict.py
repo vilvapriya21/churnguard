@@ -61,7 +61,7 @@ def test_predict_proba_returns_one_probability_per_row(
 
 
 def test_predict_proba_accepts_partial_api_style_input(fitted_model: Pipeline) -> None:
-    """The example request from the assignment, with only six fields, is scored."""
+    """The six-field example request from the README is scored."""
     request = pd.DataFrame(
         [
             {

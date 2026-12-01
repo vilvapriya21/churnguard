@@ -1,0 +1,39 @@
+# Put the raw dataset in place on a CI runner, verified against DVC.
+#
+# The DVC remote is a folder on a developer machine, which CI cannot reach.
+# The same dataset is published publicly, so CI downloads it, converts it to
+# the Windows line endings of the original Kaggle file, and checks its MD5
+# against the hash DVC recorded in the .dvc pointer file. A match proves it
+# is byte-for-byte the data version committed in Git; anything else fails.
+name: Get raw data
+description: Download the raw Telco CSV and verify it against its DVC hash
+
+inputs:
+  url:
+    description: Public download address of the dataset
+    required: false
+    default: https://raw.githubusercontent.com/IBM/telco-customer-churn-on-icp4d/master/data/Telco-Customer-Churn.csv
+  path:
+    description: Where the pipeline expects the raw file
+    required: false
+    default: data/raw/WA_Fn-UseC_-Telco-Customer-Churn.csv
+
+runs:
+  using: composite
+  steps:
+    - name: Download and verify against the DVC pointer
+      shell: bash
+      env:
+        RAW_URL: ${{ inputs.url }}
+        RAW_PATH: ${{ inputs.path }}
+      run: |
+        mkdir -p "$(dirname "$RAW_PATH")"
+        curl -sfL --retry 3 "$RAW_URL" | sed 's/\r*$/\r/' > "$RAW_PATH"
+        expected=$(awk '/md5:/ {print $NF; exit}' "$RAW_PATH.dvc")
+        actual=$(md5sum "$RAW_PATH" | cut -d' ' -f1)
+        echo "DVC hash:        $expected"
+        echo "Downloaded hash: $actual"
+        if [ "$expected" != "$actual" ]; then
+          echo "::error::Downloaded data does not match the version recorded in $RAW_PATH.dvc"
+          exit 1
+        fi

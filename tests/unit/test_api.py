@@ -65,7 +65,7 @@ def test_health_with_model_returns_ok_and_version(client: TestClient) -> None:
     assert response.json() == {"status": "ok", "model_version": "1"}
 
 
-def test_predict_assignment_example_returns_probability(client: TestClient) -> None:
+def test_predict_example_request_returns_probability(client: TestClient) -> None:
     """The six-field example request is scored."""
     response = client.post("/predict", json=EXAMPLE_REQUEST)
 
