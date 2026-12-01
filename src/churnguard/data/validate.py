@@ -130,7 +130,8 @@ def run_validate(
     report = build_quality_report(read_csv(train_path), read_csv(scoring_path), params)
 
     report_path.parent.mkdir(parents=True, exist_ok=True)
-    report_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    # newline="\n": the same bytes on every OS, so DVC hashes match everywhere.
+    report_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8", newline="\n")
     logger.info("Wrote data quality report to %s", report_path)
 
     for warning in report["warnings"]:

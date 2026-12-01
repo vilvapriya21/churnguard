@@ -216,7 +216,10 @@ def run_register(
     )
 
     report_path.parent.mkdir(parents=True, exist_ok=True)
-    report_path.write_text(json.dumps(asdict(decision), indent=2) + "\n", encoding="utf-8")
+    # newline="\n": the same bytes on every OS, so DVC hashes match everywhere.
+    report_path.write_text(
+        json.dumps(asdict(decision), indent=2) + "\n", encoding="utf-8", newline="\n"
+    )
     for reason in decision.reasons:
         logger.info("%s", reason)
     if not decision.passed_quality_bar:

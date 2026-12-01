@@ -186,7 +186,8 @@ def run_evaluate(
 
     metrics = compute_metrics(labels, probabilities, threshold)
     metrics_path.parent.mkdir(parents=True, exist_ok=True)
-    metrics_path.write_text(json.dumps(metrics, indent=2) + "\n", encoding="utf-8")
+    # newline="\n": the same bytes on every OS, so DVC hashes match everywhere.
+    metrics_path.write_text(json.dumps(metrics, indent=2) + "\n", encoding="utf-8", newline="\n")
     logger.info("Test metrics: %s", {name: round(value, 4) for name, value in metrics.items()})
 
     figures_dir.mkdir(parents=True, exist_ok=True)

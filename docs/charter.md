@@ -81,8 +81,8 @@ prediction → Docker image tag (Git commit) → model version (@champion)
 |---|---|---|---|
 | Where it runs | Developer laptop | GitHub Actions (CI) | Docker container |
 | Purpose | Build and experiment | Prove a change is safe to merge | Serve live predictions |
-| Data source | Local files pulled with DVC | DVC remote | Live requests to the API |
-| Model source | Local MLflow store | MLflow store created in the CI run | MLflow registry, `champion` alias |
+| Data source | Local files pulled with DVC | Public copy of the dataset, verified against the DVC hash | Live requests to the API |
+| Model source | Local MLflow tracking server | Temporary MLflow server created in the CI run | MLflow registry, `champion` alias |
 | Settings file | `configs/dev.yaml` | `configs/staging.yaml` | `configs/prod.yaml` |
 | Log level | DEBUG | INFO | WARNING |
 | Secrets | `.env` file (never committed) | GitHub Actions secrets | Environment variables passed at container start |
