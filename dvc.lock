@@ -46,8 +46,8 @@ stages:
       size: 5940
     - path: src/churnguard/data/validate.py
       hash: md5
-      md5: d33dcaedc220ef38e33160e172ad3eb4
-      size: 5861
+      md5: 957ce0d9ac00f38d6bbcad792eeb4941
+      size: 5955
     params:
       params.yaml:
         validate:
@@ -58,8 +58,8 @@ stages:
     outs:
     - path: reports/data_quality.json
       hash: md5
-      md5: beba50f013f97713b1d0f6c8dfc4f093
-      size: 3177
+      md5: ca16d1f1b65597c81d69d7dba68ef55b
+      size: 3039
   featurize:
     cmd: python -m churnguard.features.build_features
     deps:
@@ -69,8 +69,8 @@ stages:
       size: 782984
     - path: reports/data_quality.json
       hash: md5
-      md5: beba50f013f97713b1d0f6c8dfc4f093
-      size: 3177
+      md5: ca16d1f1b65597c81d69d7dba68ef55b
+      size: 3039
     - path: src/churnguard/features/build_features.py
       hash: md5
       md5: c1649041d12582b9af4e346ccb5930de
@@ -102,8 +102,8 @@ stages:
       size: 7253
     - path: src/churnguard/models/train.py
       hash: md5
-      md5: b04d39b816c3bb1c83df8b9213a59978
-      size: 13231
+      md5: 86f69c6c66a53a7c44624cc3cac76e5d
+      size: 13339
     params:
       params.yaml:
         base.random_seed: 42
@@ -131,8 +131,8 @@ stages:
       size: 6396635
     - path: reports/train_summary.json
       hash: md5
-      md5: 82c3c7ec267737468a50346e66447147
-      size: 908
+      md5: 45cea3c9e1ed1c743cfbf7c6a00e81df
+      size: 879
   evaluate:
     cmd: python -m churnguard.models.evaluate
     deps:
@@ -146,12 +146,12 @@ stages:
       size: 6396635
     - path: reports/train_summary.json
       hash: md5
-      md5: 82c3c7ec267737468a50346e66447147
-      size: 908
+      md5: 45cea3c9e1ed1c743cfbf7c6a00e81df
+      size: 879
     - path: src/churnguard/models/evaluate.py
       hash: md5
-      md5: 9b2f4ddf238deffc2cea0e52c6f4f23a
-      size: 8338
+      md5: 0e3185efd1c536f44f11dcf8be7a71f0
+      size: 8432
     params:
       params.yaml:
         train.decision_threshold: 0.5
@@ -163,23 +163,23 @@ stages:
       nfiles: 2
     - path: reports/metrics.json
       hash: md5
-      md5: 4ed5280f4206444eb398cc5a7c9fb3fe
-      size: 172
+      md5: 4230bbd068c9d0ac25f57c865a632619
+      size: 165
   register:
     cmd: python -m churnguard.models.register
     deps:
     - path: reports/metrics.json
       hash: md5
-      md5: 4ed5280f4206444eb398cc5a7c9fb3fe
-      size: 172
+      md5: 4230bbd068c9d0ac25f57c865a632619
+      size: 165
     - path: reports/train_summary.json
       hash: md5
-      md5: 82c3c7ec267737468a50346e66447147
-      size: 908
+      md5: 45cea3c9e1ed1c743cfbf7c6a00e81df
+      size: 879
     - path: src/churnguard/models/register.py
       hash: md5
-      md5: baa2c5edb3ecf00a4f7836182057c498
-      size: 9353
+      md5: 9343bfbdb7d1d5d173592b442dd520b8
+      size: 9461
     params:
       params.yaml:
         register:
@@ -188,5 +188,5 @@ stages:
     outs:
     - path: reports/registration.json
       hash: md5
-      md5: ddf560f7755e6f6533b080d6717044a2
-      size: 495
+      md5: 2b6ba1b17b298991db6779ef73f725f2
+      size: 477

@@ -319,7 +319,10 @@ def run_train(
     model_path.parent.mkdir(parents=True, exist_ok=True)
     joblib.dump(result.best.model, model_path)
     summary_path.parent.mkdir(parents=True, exist_ok=True)
-    summary_path.write_text(json.dumps(result.summary(), indent=2) + "\n", encoding="utf-8")
+    # newline="\n": the same bytes on every OS, so DVC hashes match everywhere.
+    summary_path.write_text(
+        json.dumps(result.summary(), indent=2) + "\n", encoding="utf-8", newline="\n"
+    )
     logger.info("Saved %s to %s", result.best.model_name, model_path)
     return result
 

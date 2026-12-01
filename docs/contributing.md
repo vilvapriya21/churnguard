@@ -71,12 +71,14 @@ classic branch protection rule*) for the branch `main`:
 ## CI pipeline
 
 [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) runs on every pull
-request into `main` and on every push to `main`:
+request into `main`, every push to `main` and every version tag (`v*`):
 
 ```
-lint ─┐
-typecheck ─┼─► data-check ─► pipeline ─► docker
-test ─┘
+lint ──────┐
+typecheck ─┼─► docker
+test ──────┘
+
+data-check ─► pipeline
 ```
 
 | Job | What it runs | Artifacts saved |
@@ -84,9 +86,9 @@ test ─┘
 | `lint` | `ruff check`, `ruff format --check` | none |
 | `typecheck` | `mypy` | none |
 | `test` | `pytest` with coverage (fails below 80%) | coverage report |
-| `data-check` | ingest and the data quality gates | `data_quality.json` |
-| `pipeline` | `dvc repro`: full train, evaluate and register | metrics, charts, MLflow store |
-| `docker` | build, Trivy scan, SBOM, smoke test, push to GHCR | Trivy report, SBOM |
+| `data-check` | verified raw data download, ingest and the data quality gates | `data_quality.json` |
+| `pipeline` | `dvc repro --force`: full rebuild that must reproduce the committed metrics | metrics, train summary, registration, charts |
+| `docker` | build, smoke test, Trivy scan, SBOM; push to GHCR on `main` and tags | Trivy report, SBOM |
 
-If any job fails, the jobs after it do not run and the pull request cannot be
-merged.
+If a job fails, the jobs that depend on it do not run, and the required
+status checks stop the pull request from being merged.
