@@ -74,11 +74,10 @@ classic branch protection rule*) for the branch `main`:
 request into `main`, every push to `main` and every version tag (`v*`):
 
 ```
-lint ──────┐
-typecheck ─┼─► docker
-test ──────┘
-
-data-check ─► pipeline
+lint ────────────────────┐
+typecheck ───────────────┤
+test ────────────────────┼─► docker
+data-check ─► pipeline ──┘
 ```
 
 | Job | What it runs | Artifacts saved |
@@ -88,7 +87,7 @@ data-check ─► pipeline
 | `test` | `pytest` with coverage (fails below 80%) | coverage report |
 | `data-check` | verified raw data download, ingest and the data quality gates | `data_quality.json` |
 | `pipeline` | `dvc repro --force`: full rebuild that must reproduce the committed metrics | metrics, train summary, registration, charts |
-| `docker` | build, smoke test, Trivy scan, SBOM; push to GHCR on `main` and tags | Trivy report, SBOM |
+| `docker` | runs only after the five jobs above pass; build, smoke test, Trivy scan, SBOM; push to GHCR on `main` and tags | Trivy report, SBOM |
 
 If a job fails, the jobs that depend on it do not run, and the required
 status checks stop the pull request from being merged.

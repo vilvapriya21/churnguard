@@ -33,7 +33,7 @@ churnguard/
 │   ├── features/        Shared feature building (training and API)
 │   ├── models/          Train, evaluate, predict, register
 │   └── api/             FastAPI application
-├── tests/               unit/ and integration/ pytest tests
+├── tests/               unit/ (one function at a time), integration/ (whole pipeline), smoke/ (running container)
 ├── params.yaml          Experiment parameters (seed, split sizes, model settings)
 └── pyproject.toml       Dependencies and tool settings; exact versions in uv.lock
 ```
@@ -125,6 +125,22 @@ The six stages are defined in [`dvc.yaml`](dvc.yaml):
 Each stage can also be run on its own, for example
 `python -m churnguard.data.validate`.
 
+### How a model becomes champion
+
+The `register` stage uses two MLflow aliases (movable labels on registry versions):
+
+1. **Every** newly trained model is registered with the `challenger` alias
+   first, whatever its scores.
+2. If its test ROC-AUC and recall reach the minimums in `params.yaml`
+   (`register:`) it passes the quality bar. If not, it stays `challenger`, the
+   champion is untouched and the stage fails.
+3. A model that passed the bar becomes `champion` if there is no champion yet,
+   or its test ROC-AUC beats the current one. Otherwise it stays `challenger`
+   for review.
+
+The API serves `models:/churnguard@champion`, so moving the alias deploys or
+rolls back a model without rebuilding the image.
+
 Useful commands:
 
 | Command | Shows |
@@ -159,17 +175,37 @@ so anyone can reproduce the same model from the same commit.
 
 ### Remote
 
-The default remote `localstore` is a folder outside the project
-(`../dvc-storage`, next to the assessment folder), configured in
-`.dvc/config`. To use cloud storage instead, add it with
-`dvc remote add -d <name> s3://<bucket>/<path>` and keep the credentials in
-`.env` or `dvc remote modify --local`, which writes to the git-ignored
-`.dvc/config.local`. Never commit storage passwords.
+The DVC remote is a private [Backblaze B2](https://www.backblaze.com/cloud-storage)
+bucket (free tier), configured in `.dvc/config` as `origin`, so `dvc pull`
+works on any machine, not only the one that holds the data. B2 speaks the S3
+protocol, so DVC uses its S3 plugin (`dvc-s3`, installed by `uv sync`).
+`.dvc/config` holds only the bucket address; keys never go into Git.
+
+**Pulling the data on a new machine** needs a read-only key from the project
+owner:
+
+```powershell
+uv sync
+dvc remote modify origin --local access_key_id <read-only-keyID>
+dvc remote modify origin --local secret_access_key <read-only-applicationKey>
+dvc pull
+```
+
+`--local` writes to `.dvc/config.local`, which Git ignores. Never commit a key.
+
+**Publishing new data or models** needs the read-and-write key and the same
+two `--local` commands, then `dvc push`.
+
+**Setting up the remote from scratch** (done once, by the project owner):
+create a private B2 bucket (`churnguard-dvc-demo`), create one read-write and
+one read-only application key limited to that bucket, set the bucket's endpoint
+and region in `.dvc/config`, and run `dvc push`. To use other storage instead,
+run `dvc remote add -d <name> s3://<bucket>/<path>`.
 
 ### How CI gets the data
 
-CI cannot reach the local remote. The same dataset is published publicly,
-so the `data-check` and `pipeline` jobs download it
+CI has no DagsHub credentials, and does not need them. The same dataset is
+published publicly, so the `data-check` and `pipeline` jobs download it
 ([`.github/actions/get-raw-data`](.github/actions/get-raw-data/action.yml)),
 convert it to the original file's Windows line endings, and compare its MD5
 with the hash in `data/raw/WA_Fn-UseC_-Telco-Customer-Churn.csv.dvc`. The job
@@ -222,7 +258,21 @@ Image size, measured with `docker image ls`:
 | Build | Size |
 |---|---|
 | Single stage (whole project, `uv sync` with all dependency groups) | 1.4 GB |
-| Multi-stage (this `Dockerfile`) | 837 MB |
+| Multi-stage | 837 MB |
+| Multi-stage, trimmed (this `Dockerfile`) | 664 MB |
+
+What the last step removed (about 20% of the size; 187 MB to 152 MB as stored
+in a registry):
+
+- The libraries' own test suites (about 100 MB for numpy, scipy, pandas and
+  scikit-learn). The API never imports them; they are deleted in the builder
+  stage so they never reach the final image.
+- The `uvicorn[standard]` extras (`uvloop`, `httptools`, `watchfiles`,
+  `websockets`): the API serves plain HTTP and needs none of them.
+
+What is left is mostly numpy, scipy, pandas and scikit-learn, which the model
+needs to run. A smaller image would mean serving the model without them,
+for example by exporting it to ONNX.
 
 ## Configuration
 
@@ -249,7 +299,7 @@ Every pull request into `main` runs [`.github/workflows/ci.yml`](.github/workflo
 | `test` | pytest, fails below 80% coverage | `coverage-report` |
 | `data-check` | Get the raw data (verified against its DVC hash), ingest, run the data quality checks; fails if any check fails | `data-quality-report` |
 | `pipeline` | Get the raw data, rebuild every stage with `dvc repro --force` on a clean machine, fail if the scores differ from the committed `reports/metrics.json` | `pipeline-reports` |
-| `docker` | Build, smoke test, security scan, SBOM, publish (runs only if the three jobs above pass) | `trivy-report`, `sbom.spdx.json` |
+| `docker` | Build, smoke test, security scan, SBOM, publish (runs only if the five jobs above pass) | `trivy-report`, `sbom.spdx.json` |
 
 ### The docker job
 
@@ -336,3 +386,41 @@ generated by Syft in the standard SPDX format on every CI run.
 
 The pre-commit hooks run ruff, basic file checks, a large-file guard and the
 gitleaks secret scanner on every commit.
+
+## Evidence
+
+### What a parameter change does: `dvc params diff` and `dvc metrics diff`
+
+To see the pipeline react to a change, one value in `params.yaml` was changed
+(`train.decision_threshold`, from `0.5` to `0.4`: flag a customer as "will
+churn" at 40% probability instead of 50%) and `dvc repro` was run. DVC re-ran
+only the stages that depend on that key.
+
+```text
+$ dvc params diff
+Path         Param                     HEAD    workspace
+params.yaml  train.decision_threshold  0.5     0.4
+
+$ dvc metrics diff
+Path                  Metric     HEAD     workspace    Change
+reports/metrics.json  accuracy   0.7622   0.70896      -0.05324
+reports/metrics.json  f1         0.63686  0.60386      -0.03299
+reports/metrics.json  precision  0.53531  0.47259      -0.06272
+reports/metrics.json  recall     0.78595  0.83612      0.05017
+```
+
+A lower threshold catches more customers who leave (recall +5 points) at the
+price of more false alarms (precision -6 points). `roc_auc` is not listed
+because it did not change: it measures the model's ranking, not the threshold.
+The change was then reverted and `dvc repro` run again, which restores the
+committed metrics exactly (`dvc metrics diff` prints nothing).
+
+### Screenshots
+
+| What | Screenshot |
+|---|---|
+| Test coverage (`pytest --cov`, gate at 80%) | ![Test coverage](docs/screenshots/test-coverage.png) |
+| Branch protection: required checks and "require branches to be up to date" | ![Up to date and required checks](docs/screenshots/branch-protection-up-to-date.png) |
+| MLflow: comparing runs (chart, parameters, metrics) | ![Run comparison chart](docs/screenshots/mlflow-run-comparison-chart.png) ![Parameters](docs/screenshots/mlflow-run-comparison-params.png) ![Metrics](docs/screenshots/mlflow-run-comparison-metrics.png) |
+| MLflow: the `champion` alias on a registered version | ![Champion alias](docs/screenshots/mlflow-champion-alias.png) |
+| `dvc dag`: the pipeline stages | ![DVC DAG](docs/screenshots/dvc-dag.png) |

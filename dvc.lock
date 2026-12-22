@@ -9,8 +9,8 @@ stages:
       size: 977501
     - path: src/churnguard/data/ingest.py
       hash: md5
-      md5: e74b8c03c36dcddbd7d7a960f0f35c4d
-      size: 5698
+      md5: 517f1bde31e497b6501c8a1a5768c8c4
+      size: 5540
     params:
       params.yaml:
         base.random_seed: 42
@@ -178,8 +178,8 @@ stages:
       size: 879
     - path: src/churnguard/models/register.py
       hash: md5
-      md5: 9343bfbdb7d1d5d173592b442dd520b8
-      size: 9461
+      md5: 4ce5d6d3f1bdf35c5ff4efe13b637960
+      size: 10327
     params:
       params.yaml:
         register:
@@ -188,5 +188,5 @@ stages:
     outs:
     - path: reports/registration.json
       hash: md5
-      md5: 2b6ba1b17b298991db6779ef73f725f2
-      size: 477
+      md5: dbe56915d67781dc107c9153521da960
+      size: 694
