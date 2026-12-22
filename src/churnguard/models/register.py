@@ -3,20 +3,23 @@
 The MLflow *model registry* keeps numbered versions of a named model
 (``churnguard`` v1, v2, ...). *Aliases* are movable labels on those versions:
 
-* ``challenger``: a new version that passed the quality bar and is waiting
-  to prove it is better than the current best.
+* ``challenger``: every newly trained model gets this alias first. It means
+  "registered, not yet trusted".
 * ``champion``: the official version. The API always loads
   ``models:/churnguard@champion``, so moving this alias is how a new model goes
   live, and moving it back is an instant rollback, with no API redeploy.
 
 Decision flow for the model selected by the train stage:
 
-1. **Quality bar**: test ROC-AUC and recall must reach the minimums in
-   ``params.yaml``. If not, nothing is registered and the stage fails.
-2. **Register** the model as a new version with the ``challenger`` alias.
-3. **Compare**: if there is no champion yet, or the challenger's test ROC-AUC
-   is higher, the ``champion`` alias moves to the new version. Otherwise the
-   old champion stays and the new version keeps ``challenger`` for review.
+1. **Register** the model as a new version with the ``challenger`` alias,
+   whatever its scores are, so every trained model stays traceable.
+2. **Quality bar**: test ROC-AUC and recall must reach the minimums in
+   ``params.yaml``. If not, the version stays ``challenger``, the champion is
+   untouched and the stage fails.
+3. **Compare**: if there is no champion yet (or it has no test metrics to
+   compare with), or the challenger's test ROC-AUC is higher, the ``champion``
+   alias moves to the new version. Otherwise the old champion stays and the
+   new version keeps ``challenger`` for review.
 
 Run as a pipeline stage with ``python -m churnguard.models.register``.
 
@@ -55,7 +58,7 @@ class RegistrationDecision:
 
     Attributes:
         passed_quality_bar: Whether the minimum scores were met.
-        registered_version: New registry version, or ``None`` if not registered.
+        registered_version: New registry version (always registered as challenger).
         promoted_to_champion: Whether the champion alias moved to it.
         champion_version: Version holding the champion alias afterwards.
         reasons: Human-readable explanation of each decision.
@@ -64,7 +67,7 @@ class RegistrationDecision:
     """
 
     passed_quality_bar: bool
-    registered_version: str | None
+    registered_version: str
     promoted_to_champion: bool
     champion_version: str | None
     reasons: list[str] = field(default_factory=list)
@@ -126,7 +129,7 @@ def register_model(
     mlflow_settings: MlflowSettings,
     params: RegisterParams,
 ) -> RegistrationDecision:
-    """Apply the quality bar, register, and move aliases.
+    """Register as challenger, apply the quality bar, and maybe promote.
 
     Args:
         run_id: MLflow run of the selected model.
@@ -143,43 +146,55 @@ def register_model(
     current_champion = get_alias_metrics(client, name, mlflow_settings.champion_alias)
     previous_version, previous_metrics = current_champion or (None, None)
 
-    shortfalls = check_quality_bar(metrics, params)
-    if shortfalls:
-        return RegistrationDecision(
-            passed_quality_bar=False,
-            registered_version=None,
-            promoted_to_champion=False,
-            champion_version=previous_version,
-            reasons=[f"Below quality bar: {message}" for message in shortfalls],
-            metrics=metrics,
-            previous_champion_metrics=previous_metrics,
-        )
-
+    # Step 1: every new model enters the registry as a challenger.
     version = str(mlflow.register_model(model_uri, name).version)
     client.set_registered_model_alias(name, mlflow_settings.challenger_alias, version)
     client.set_model_version_tag(name, version, "source_run_id", run_id)
-    reasons = [
-        f"Passed quality bar; registered as version {version} ({mlflow_settings.challenger_alias})"
-    ]
+    reasons = [f"Registered as version {version} ({mlflow_settings.challenger_alias})"]
 
+    # Step 2: only a model that passes the quality bar may become champion.
+    shortfalls = check_quality_bar(metrics, params)
+    if shortfalls:
+        reasons.extend(f"Below quality bar: {message}" for message in shortfalls)
+        reasons.append(f"Stays {mlflow_settings.challenger_alias}; champion unchanged")
+        return RegistrationDecision(
+            passed_quality_bar=False,
+            registered_version=version,
+            promoted_to_champion=False,
+            champion_version=previous_version,
+            reasons=reasons,
+            metrics=metrics,
+            previous_champion_metrics=previous_metrics,
+        )
+    reasons.append("Passed quality bar")
+
+    # Step 3: beat the current champion, if there is one to compare with. A
+    # champion registered without test metrics gives nothing to compare, so
+    # it is replaced rather than crashing the stage.
     new_score = metrics[COMPARISON_METRIC]
-    if previous_metrics is None or new_score > previous_metrics.get(COMPARISON_METRIC, 0.0):
+    previous_score = (previous_metrics or {}).get(COMPARISON_METRIC)
+    if previous_score is None or new_score > previous_score:
         client.set_registered_model_alias(name, mlflow_settings.champion_alias, version)
         client.delete_registered_model_alias(name, mlflow_settings.challenger_alias)
-        reasons.append(
-            "No champion yet; promoted to champion"
-            if previous_metrics is None
-            else f"Beats champion v{previous_version} on {COMPARISON_METRIC} "
-            f"({new_score:.4f} > {previous_metrics[COMPARISON_METRIC]:.4f}); promoted"
-        )
+        if previous_version is None:
+            reasons.append("No champion yet; promoted to champion")
+        elif previous_score is None:
+            reasons.append(
+                f"Champion v{previous_version} has no test {COMPARISON_METRIC} to compare; "
+                "promoted to champion"
+            )
+        else:
+            reasons.append(
+                f"Beats champion v{previous_version} on {COMPARISON_METRIC} "
+                f"({new_score:.4f} > {previous_score:.4f}); promoted to champion"
+            )
         return RegistrationDecision(
             True, version, True, version, reasons, metrics, previous_metrics
         )
 
     reasons.append(
         f"Does not beat champion v{previous_version} on {COMPARISON_METRIC} "
-        f"({new_score:.4f} <= {previous_metrics.get(COMPARISON_METRIC, 0.0):.4f}); "
-        "kept as challenger"
+        f"({new_score:.4f} <= {previous_score:.4f}); kept as challenger"
     )
     return RegistrationDecision(
         True, version, False, previous_version, reasons, metrics, previous_metrics

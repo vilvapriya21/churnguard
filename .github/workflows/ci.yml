@@ -225,8 +225,9 @@ jobs:
   docker:
     name: docker
     runs-on: ubuntu-latest
-    # Never publish an image whose code failed lint, types or tests.
-    needs: [lint, typecheck, test]
+    # Never publish an image whose code failed lint, types or tests, or whose
+    # data failed its checks or could not rebuild the pipeline.
+    needs: [lint, typecheck, test, data-check, pipeline]
     permissions:
       contents: read
       packages: write   # push to GitHub Container Registry

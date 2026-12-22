@@ -51,6 +51,13 @@ COPY pyproject.toml uv.lock ./
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-default-groups --no-install-project
 
+# Image size: libraries ship their own test suites (about 100 MB for numpy,
+# scipy, pandas and scikit-learn) that a running API never imports. Deleting
+# them here, in the builder, means they never reach the final image. Compiled
+# .pyc files for them go with the folders.
+RUN find /app/.venv -type d \( -name tests -o -name test \) -prune -exec rm -rf {} + \
+    && find /app/.venv -type f \( -name "*.pyi" -o -name "*.pxd" -o -name "*.h" \) -delete
+
 # --------------------------------------------------------------------------- #
 # Stage 2: runtime
 # --------------------------------------------------------------------------- #

@@ -119,10 +119,10 @@ def test_register_model_worse_model_stays_challenger(
     assert str(client.get_model_version_by_alias(name, "challenger").version) == "2"
 
 
-def test_register_model_below_bar_is_not_registered(
+def test_register_model_below_bar_stays_challenger(
     candidate: CandidateResult, mlflow_settings: MlflowSettings, params: Params
 ) -> None:
-    """A model below the quality bar never enters the registry."""
+    """A model below the bar is registered as challenger, but never becomes champion."""
     decision = register_model(
         candidate.run_id,
         candidate.model_uri,
@@ -131,9 +131,73 @@ def test_register_model_below_bar_is_not_registered(
         params.register_,
     )
 
+    client = mlflow.MlflowClient()
+    name = mlflow_settings.registered_model_name
     assert not decision.passed_quality_bar
-    assert decision.registered_version is None
-    assert mlflow.search_registered_models() == []
+    assert not decision.promoted_to_champion
+    assert decision.registered_version == "1"
+    assert decision.champion_version is None
+    assert str(client.get_model_version_by_alias(name, "challenger").version) == "1"
+    with pytest.raises(mlflow.MlflowException):
+        client.get_model_version_by_alias(name, "champion")
+
+
+def test_register_model_below_bar_leaves_existing_champion(
+    candidate: CandidateResult, mlflow_settings: MlflowSettings, params: Params
+) -> None:
+    """A failing model does not take the champion alias from a good one."""
+    _log_test_metrics(candidate.run_id, GOOD)
+    register_model(candidate.run_id, candidate.model_uri, GOOD, mlflow_settings, params.register_)
+
+    decision = register_model(
+        candidate.run_id,
+        candidate.model_uri,
+        {**BETTER, "recall": 0.1},
+        mlflow_settings,
+        params.register_,
+    )
+
+    client = mlflow.MlflowClient()
+    name = mlflow_settings.registered_model_name
+    assert decision.champion_version == "1"
+    assert str(client.get_model_version_by_alias(name, "champion").version) == "1"
+    assert str(client.get_model_version_by_alias(name, "challenger").version) == "2"
+
+
+def test_register_model_new_version_gets_challenger_before_champion(
+    candidate: CandidateResult, mlflow_settings: MlflowSettings, params: Params
+) -> None:
+    """A promoted model ends with champion only: the challenger alias is released."""
+    decision = register_model(
+        candidate.run_id, candidate.model_uri, GOOD, mlflow_settings, params.register_
+    )
+
+    client = mlflow.MlflowClient()
+    name = mlflow_settings.registered_model_name
+    assert decision.reasons[0].startswith("Registered as version 1 (challenger)")
+    assert str(client.get_model_version_by_alias(name, "champion").version) == "1"
+    with pytest.raises(mlflow.MlflowException):
+        client.get_model_version_by_alias(name, "challenger")
+
+
+def test_register_model_champion_without_test_metrics_is_replaced(
+    candidate: CandidateResult, mlflow_settings: MlflowSettings, params: Params
+) -> None:
+    """A champion with no logged test metrics has no score to beat, so it is replaced.
+
+    This used to crash with a KeyError while explaining the promotion.
+    """
+    # No _log_test_metrics call: version 1 becomes champion without test metrics.
+    register_model(candidate.run_id, candidate.model_uri, GOOD, mlflow_settings, params.register_)
+
+    decision = register_model(
+        candidate.run_id, candidate.model_uri, GOOD, mlflow_settings, params.register_
+    )
+
+    assert decision.promoted_to_champion
+    assert decision.champion_version == "2"
+    assert decision.previous_champion_metrics == {}
+    assert "no test roc_auc" in decision.reasons[-1]
 
 
 def test_run_register_below_bar_writes_report_then_raises(

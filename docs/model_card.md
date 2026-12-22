@@ -71,9 +71,11 @@ In plain words: the model catches about **4 out of 5** customers who leave.
 About **half** of the customers it flags would have stayed, which is the
 accepted cost of a retention call.
 
-The quality bar is enforced in code (`src/churnguard/models/register.py`). A
-model is registered only if it meets both minimums, and becomes `champion`
-only if it also beats the current champion's test ROC-AUC.
+The quality bar is enforced in code (`src/churnguard/models/register.py`). Every
+new model is registered first with the `challenger` alias. It moves to
+`champion` only if it meets both minimums and also beats the current
+champion's test ROC-AUC; a model that misses the bar stays `challenger` and the
+champion is left alone.
 
 ## Most important features
 

@@ -1,0 +1,20 @@
+# Same editor settings for everyone. end_of_line = lf matters most: DVC hashes
+# file bytes, so a file saved with Windows line endings gets a different hash
+# than on Linux and macOS, and `dvc repro` would re-run stages for no reason.
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+
+[*.{py,toml}]
+indent_size = 4
+
+[*.{yml,yaml,json,md}]
+indent_size = 2
+
+[Makefile]
+indent_style = tab

@@ -2,10 +2,11 @@
 
 import json
 from collections.abc import Iterator
-from typing import Any, Literal, get_args, get_origin
+from typing import Any, Literal, cast, get_args, get_origin
 
 import pandas as pd
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from mlflow.data.pandas_dataset import from_pandas
 
@@ -16,7 +17,7 @@ from churnguard.data.columns import TARGET_COLUMN
 from churnguard.data.contracts import ALLOWED_VALUES
 from churnguard.exceptions import ModelNotFoundError
 from churnguard.features.build_features import FEATURE_COLUMNS
-from churnguard.models.predict import ServingModel
+from churnguard.models.predict import ServingModel, predict_proba_serving
 from churnguard.models.register import register_model
 from churnguard.models.train import train_and_track
 
@@ -126,6 +127,45 @@ def test_predict_without_model_returns_503(client_without_model: TestClient) -> 
     response = client_without_model.post("/predict", json=EXAMPLE_REQUEST)
 
     assert response.status_code == 503
+
+
+def test_train_serve_api_request_gives_same_probability_as_batch_scoring(
+    client: TestClient, clean_customers: pd.DataFrame
+) -> None:
+    """Scoring a customer through the API matches scoring the same row as a batch.
+
+    Training and evaluation score whole data frames. The API instead builds a
+    one-row frame from the validated request model (``CustomerFeatures``). If the
+    request model dropped, renamed or re-typed a field, the two paths would
+    disagree: that is train/serve skew. Rows include ``tenure == 0``, whose
+    blank ``TotalCharges`` must be handled the same way on both paths.
+    """
+    rows = clean_customers.drop(columns=["customerID", TARGET_COLUMN])
+    rows = pd.concat([rows[rows["tenure"] == 0].head(2), rows.head(20)])
+    serving: ServingModel = cast(FastAPI, client.app).state.serving
+    batch_probabilities = predict_proba_serving(serving, rows)
+
+    api_probabilities = []
+    for payload in json.loads(rows.to_json(orient="records")):
+        # What the API does with a request body, step by step.
+        request_model = CustomerFeatures.model_validate(payload)
+        assert set(request_model.to_record()) <= set(rows.columns)
+        response = client.post("/predict", json=payload)
+        assert response.status_code == 200
+        api_probabilities.append(response.json()["churn_probability"])
+
+    # The API rounds to 4 decimals, so compare to that precision.
+    assert api_probabilities == pytest.approx(batch_probabilities.round(4), abs=1e-4)
+
+
+def test_request_model_keeps_every_model_input_column(clean_customers: pd.DataFrame) -> None:
+    """No model input is silently lost between a request body and the data frame."""
+    row = clean_customers.drop(columns=["customerID", TARGET_COLUMN]).dropna(axis=1).iloc[[0]]
+    payload = json.loads(row.to_json(orient="records"))[0]
+
+    record = CustomerFeatures.model_validate(payload).to_record()
+
+    assert record == pytest.approx(payload)
 
 
 def test_schema_allowed_values_match_data_contract() -> None:

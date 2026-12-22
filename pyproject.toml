@@ -13,7 +13,7 @@ dependencies = [
     "pyyaml>=6.0.3",
     "scikit-learn>=1.9.1",
     "skops>=0.16.0",
-    "uvicorn[standard]>=0.54.0",
+    "uvicorn>=0.54.0",
 ]
 
 [build-system]
@@ -95,6 +95,7 @@ exclude_also = [
 [dependency-groups]
 dev = [
     "dvc>=3.67.1",
+    "dvc-s3>=3.2.0",
     "httpx>=0.28.1",
     "mypy>=2.4.1",
     "pandas-stubs>=3.1.0.261029",
